@@ -1,0 +1,27 @@
+# Rahasia — tidak pernah masuk GitHub
+keystore.jks
+*.jks
+*.keystore
+*.pass
+.env
+.env.*
+local.properties
+*secret*
+*credential*
+*token*
+
+# Cadangan pengguna
+Cadangan*.md
+cadangan*.md
+*.bak
+
+# Hasil build dan APK (rilis lewat GitHub Releases)
+build/
+*.apk
+*.idsig
+*.aab
+
+# Sampah editor/OS
+.DS_Store
+*.swp
+.idea/
