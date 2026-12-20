@@ -40,6 +40,10 @@ public class Scheduler {
 
     /** Hitung kemunculan berikutnya alarm (hari 1=Senin .. 7=Minggu). */
     public static long nextOccurrence(JSONObject alarm) {
+        if (alarm.optBoolean("once", false)) {
+            long at = alarm.optLong("once_at", 0);
+            return at > System.currentTimeMillis() ? at : -1;
+        }
         int hour = alarm.optInt("hour", 6);
         int minute = alarm.optInt("minute", 0);
         JSONArray days = alarm.optJSONArray("days");

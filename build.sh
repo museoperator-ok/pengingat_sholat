@@ -17,7 +17,7 @@ mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
   --manifest AndroidManifest.xml \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 9 --version-name 1.8 \
+  --version-code 10 --version-name 1.9 \
   "$OUT/res.zip"
 
 find src "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
@@ -58,6 +58,6 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$PENGINGAT_KEYSTORE_PASS" \
   --key-pass "pass:$PENGINGAT_KEYSTORE_PASS" \
-  --out pengingat-sholat-v1.8.apk "$OUT/aligned.apk"
-"$BT/apksigner" verify --verbose pengingat-sholat-v1.8.apk
-ls -lh pengingat-sholat-v1.8.apk
+  --out pengingat-sholat-v1.9.apk "$OUT/aligned.apk"
+"$BT/apksigner" verify --verbose pengingat-sholat-v1.9.apk
+ls -lh pengingat-sholat-v1.9.apk

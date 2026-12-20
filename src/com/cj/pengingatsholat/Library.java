@@ -127,12 +127,12 @@ public class Library {
     }
 
     /** Cek versi otomatis/manual dari URL JSON/teks yang diatur pengguna. */
+    public static final String VERSION_URL =
+            "https://raw.githubusercontent.com/museoperator-ok/pengingat_sholat/main/versi.json";
+    public static final String APP_VERSION = "1.9";
+
     public static String checkVersion(Store s) {
-        String url = s.get("versi_url", "").trim();
-        if (url.isEmpty()) {
-            return "Alamat cek versi belum diatur di Pengaturan. "
-                    + "Isi URL file versi (JSON {\"versi\":\"1.9\"} atau teks) dulu.";
-        }
+        String url = VERSION_URL; // langsung GitHub, tanpa isi alamat manual
         try {
             HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(15000); conn.setReadTimeout(15000);
@@ -143,14 +143,21 @@ public class Library {
             }
             String body = sb.toString();
             String versi = body;
-            try { versi = new JSONObject(body).optString("versi", body); }
-            catch (Exception ignored) {}
+            String urlUnduh = "";
+            try {
+                JSONObject jo = new JSONObject(body);
+                versi = jo.optString("versionName", jo.optString("versi", body));
+                urlUnduh = jo.optString("urlUnduh", "");
+            } catch (Exception ignored) {}
             versi = versi.trim();
             s.put("versi_terbaru", versi);
             s.putLong("versi_cek_terakhir", System.currentTimeMillis());
-            return compare(versi, "1.8") > 0
-                    ? "Ada versi baru: " + versi + " (sekarang 1.8)."
-                    : "Sudah versi terbaru: 1.8.";
+            if (compare(versi, APP_VERSION) > 0) {
+                return "Ada versi baru: " + versi + " (sekarang " + APP_VERSION + ")."
+                        + (urlUnduh.isEmpty() ? "" : "\nUnduh: " + urlUnduh);
+            }
+            return "Sudah versi terbaru: " + APP_VERSION
+                    + " (terhubung GitHub museoperator-ok/pengingat_sholat).";
         } catch (Exception e) {
             return "Cek versi gagal: " + e.getMessage();
         }

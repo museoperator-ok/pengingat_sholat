@@ -1,8 +1,32 @@
-# Pengingat Sholat — APK v1.8
+# Pengingat Sholat — APK v1.9
 
 APK Android native Java murni (tanpa AndroidX, tanpa Gradle),
 package `com.cj.pengingatsholat`, minSdk 26, targetSdk 34.
 Spesifikasi: `~/workspace/proactivity/pengingat-sholat-kerja/projekbeta.md`.
+
+## Perubahan v1.9 (2026-12-21)
+
+- Katalog 10 provider AI benar-benar gratis terkoreksi (Gemini AI Studio,
+  OpenRouter, Groq, Cloudflare Workers AI, NVIDIA NIM, Z.ai GLM Flash,
+  Cohere, OVHcloud, Kilo Gateway, SambaNova; Cerebras dikeluarkan karena
+  hanya kredit uji coba wajib metode pembayaran). Ketuk provider, tinggal
+  isi API key (Cloudflare key + Account ID; Kilo/OVHcloud tanpa key dengan
+  label peringatan), model gratis terlihat di bawah form, bisa dicari,
+  sesuai tipe OpenAI/Anthropic, berlabel Gratis, tes koneksi termonitoring
+  tanpa menutup form.
+- Cek versi langsung terhubung GitHub
+  (raw.githubusercontent.com/museoperator-ok/pengingat_sholat/main/versi.json),
+  tanpa isi alamat manual.
+- Alarm sekali bunyi untuk hari ini/besok/lusa/tanggal tertentu, berulang
+  untuk setiap hari/daftar hari/hari kerja kecuali Sabtu Minggu/akhir
+  pekan; kartu menampilkan hitung mundur, selesai masuk riwayat.
+- Template pesan cepat alarm menggantikan aksi cepat lama; parser kata
+  kunci besok/lusa/tanggal/jam angka dan kata/pesan penanda, nama dari
+  ringkasan pendek, konfirmasi sebelum simpan, jam lewat dan pesan kosong
+  ditanya, dobel diperingatkan, ubah/hapus/matikan/tanya alarm, waktu
+  relatif (30 menit lagi).
+- versionCode 10, versionName 1.9, keystore sama (kata sandi diganti acak
+  kuat 2026-12-21, sertifikat tidak berubah), bisa menimpa v1.8.
 
 ## Perubahan v1.8 (2026-12-20)
 

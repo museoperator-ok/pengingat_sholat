@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
+import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Context;
 import android.content.Intent;
@@ -150,8 +151,7 @@ public class MainActivity extends Activity {
         refreshPrayerOnline(false);
         io.execute(() -> {
             Library.update(this, store, false);
-            if (store.getBool("cek_versi_otomatis", true)
-                    && !store.get("versi_url", "").isEmpty()) {
+            if (store.getBool("cek_versi_otomatis", true)) {
                 Library.checkVersion(store);
             }
         });
@@ -993,6 +993,24 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private String alarmScheduleLabel(JSONObject a) {
+        if (a.optBoolean("done", false)) return "Selesai (riwayat) \u2022 sekali bunyi";
+        if (a.optBoolean("once", false)) {
+            long at = a.optLong("once_at", 0);
+            if (at <= 0) return "Sekali bunyi saja";
+            String when = new SimpleDateFormat("EEE d MMM HH.mm", new Locale("id", "ID"))
+                    .format(new Date(at));
+            long diff = at - System.currentTimeMillis();
+            String cd;
+            if (diff <= 0) cd = "sudah lewat";
+            else if (diff < 3600000L) cd = (diff / 60000L) + " menit lagi";
+            else if (diff < 86400000L) cd = (diff / 3600000L) + " jam lagi";
+            else cd = (diff / 86400000L) + " hari lagi";
+            return "Sekali bunyi \u2022 " + when + " \u2022 " + cd;
+        }
+        return daysLabel(a.optJSONArray("days"));
+    }
+
     private void buildAlarmTab() {
         JSONArray alarms = store.alarms();
         if (alarms.length() == 0) {
@@ -1040,7 +1058,7 @@ public class MainActivity extends Activity {
             LinearLayout mid = new LinearLayout(this);
             mid.setOrientation(LinearLayout.VERTICAL);
             mid.addView(tv(a.optString("name", "Alarm"), 17, true, theme.text));
-            mid.addView(tv(daysLabel(a.optJSONArray("days")), 13, false, theme.muted));
+            mid.addView(tv(alarmScheduleLabel(a), 13, false, theme.muted));
             top.addView(mid, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             final int id = a.optInt("id");
@@ -1189,7 +1207,34 @@ public class MainActivity extends Activity {
         }, hourMin[0], hourMin[1], true).show());
         form.addView(timeBtn);
 
-        form.addView(tv("Hari (ketuk untuk memilih)", 14, true, theme.text));
+        final boolean[] onceFlag = {a.optBoolean("once", false)};
+        final long[] onceAt = {a.optLong("once_at", 0)};
+        switchRow(form, "Sekali bunyi saja (hari ini/besok/tanggal tertentu)",
+                onceFlag[0], on -> onceFlag[0] = on);
+        Button dateBtn = btnSecondary(onceAt[0] > 0
+                ? "Tanggal: " + new SimpleDateFormat("d MMM yyyy", new Locale("id", "ID"))
+                        .format(new Date(onceAt[0]))
+                : "Pilih tanggal (untuk sekali bunyi)", null);
+        dateBtn.setOnClickListener(v -> {
+            Calendar cal = Calendar.getInstance();
+            if (onceAt[0] > 0) cal.setTimeInMillis(onceAt[0]);
+            new DatePickerDialog(this, (view, y, mo, d) -> {
+                Calendar c = Calendar.getInstance();
+                c.set(y, mo, d, hourMin[0], hourMin[1], 0);
+                c.set(Calendar.MILLISECOND, 0);
+                onceAt[0] = c.getTimeInMillis();
+                onceFlag[0] = true;
+                dateBtn.setText("Tanggal: " + new SimpleDateFormat("d MMM yyyy",
+                        new Locale("id", "ID")).format(new Date(onceAt[0])));
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH),
+                    cal.get(Calendar.DAY_OF_MONTH)).show();
+        });
+        form.addView(dateBtn);
+        form.addView(tv("Kalau sekali bunyi, pilihan hari di bawah diabaikan. "
+                + "Setelah bunyi, alarm selesai dan masuk riwayat.",
+                12, false, theme.muted));
+
+        form.addView(tv("Hari berulang (ketuk untuk memilih)", 14, true, theme.text));
         final boolean[] dayOn = new boolean[7];
         JSONArray days = a.optJSONArray("days");
         String[] dayShort = {"Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"};
@@ -1318,6 +1363,19 @@ public class MainActivity extends Activity {
                         a.put("repeat_max", Math.max(0,
                                 parseInt(repeatMaxIn.getText().toString(), 10)));
                         a.put("active", activeFlag[0]);
+                        a.put("once", onceFlag[0]);
+                        if (onceFlag[0]) {
+                            Calendar c = Calendar.getInstance();
+                            if (onceAt[0] > 0) c.setTimeInMillis(onceAt[0]);
+                            c.set(Calendar.HOUR_OF_DAY, hourMin[0]);
+                            c.set(Calendar.MINUTE, hourMin[1]);
+                            c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+                            if (onceAt[0] <= 0 && c.getTimeInMillis() <= System.currentTimeMillis()) {
+                                c.add(Calendar.DAY_OF_YEAR, 1);
+                            }
+                            a.put("once_at", c.getTimeInMillis());
+                            a.put("done", false);
+                        }
                     } catch (Exception ignored) {}
                     JSONArray alarms = store.alarms();
                     if (isNew) {
@@ -1731,7 +1789,18 @@ public class MainActivity extends Activity {
             row.addView(del);
             ai.addView(row);
         }
-        ai.addView(btn("+ Tambahkan Provider", v -> showProviderDialog()));
+        ai.addView(tv("Katalog 10 provider AI gratis \u2014 ketuk provider, "
+                + "tinggal isi API key, model gratis sudah terisi:",
+                13, true, theme.text));
+        for (int ci = 0; ci < Catalog.PROVIDERS.length; ci++) {
+            final int cidx = ci;
+            String[] cp = Catalog.PROVIDERS[ci];
+            ai.addView(btnSecondary((ci + 1) + ". " + cp[0]
+                    + ("none".equals(cp[3]) ? " (tanpa key)"
+                       : "key+account".equals(cp[3]) ? " (key + Account ID)" : " (API key)"),
+                    v -> showProviderDialog(cidx)));
+        }
+        ai.addView(btn("+ Tambahkan Provider manual", v -> showProviderDialog(-1)));
         ai.addView(tv("Cara pembagian provider", 14, true, theme.text));
         RadioGroup routing = new RadioGroup(this);
         String[][] routes = {
@@ -1875,21 +1944,19 @@ public class MainActivity extends Activity {
 
         LinearLayout ver = card();
         sectionTitle(ver, Ui.IconView.REFRESH, "Cek Versi");
-        ver.addView(tv("Versi sekarang: 1.8. Cek otomatis dan manual dari "
-                + "alamat file versi yang kamu atur.", 12, false, theme.muted));
+        ver.addView(tv("Versi sekarang: 1.9. Cek versi langsung terhubung "
+                + "GitHub museoperator-ok/pengingat_sholat, tanpa isi alamat manual.",
+                12, false, theme.muted));
         switchRow(ver, "Cek versi otomatis",
                 store.getBool("cek_versi_otomatis", true),
                 on -> store.putBool("cek_versi_otomatis", on));
-        EditText verUrl = input("https://.../versi.json", store.get("versi_url", ""), false);
-        ver.addView(verUrl);
         TextView verStatus = tv(store.get("versi_terbaru", "").isEmpty()
                 ? "Belum pernah cek versi."
                 : "Versi terakhir diketahui: " + store.get("versi_terbaru", ""),
                 13, false, theme.text);
         ver.addView(verStatus);
         ver.addView(btn("Cek versi sekarang", v -> {
-            store.put("versi_url", verUrl.getText().toString().trim());
-            verStatus.setText("Mengecek versi...");
+            verStatus.setText("Mengecek versi di GitHub...");
             io.execute(() -> {
                 String r = Library.checkVersion(store);
                 runOnUiThread(() -> verStatus.setText(r));
@@ -3007,33 +3074,102 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void showProviderDialog() {
+    private void showProviderDialog(int catalogIdx) {
+        final String[] preset = catalogIdx >= 0 && catalogIdx < Catalog.PROVIDERS.length
+                ? Catalog.PROVIDERS[catalogIdx] : null;
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(18), dp(8), dp(18), dp(8));
+        if (preset != null) {
+            form.addView(tv(preset[0] + " \\u2014 Gratis", 16, true, theme.text));
+            form.addView(tv(preset[4], 12, false, theme.muted));
+        }
         final String[] type = {"openai"};
         RadioGroup types = new RadioGroup(this);
         RadioButton openai = new RadioButton(this);
         openai.setText("OpenAI Compatible");
         openai.setChecked(true);
-        openai.setOnClickListener(v -> type[0] = "openai");
         RadioButton anthropic = new RadioButton(this);
         anthropic.setText("Anthropic Compatible");
-        anthropic.setOnClickListener(v -> type[0] = "anthropic");
         types.addView(openai);
         types.addView(anthropic);
         form.addView(types);
-        EditText nameIn = input("Nama provider", "", false);
-        EditText prefixIn = input("Awalan", "", false);
-        EditText urlIn = input("URL dasar, mis. https://api.openai.com/v1", "", false);
-        EditText keyIn = input("Kunci API", "", false);
+        EditText nameIn = input("Nama provider", preset != null ? preset[0] : "", false);
+        EditText prefixIn = input("Awalan", preset != null ? preset[1] : "", false);
+        EditText urlIn = input("URL dasar, mis. https://api.openai.com/v1",
+                preset != null ? preset[2] : "", false);
+        EditText accountIn = input("Account ID (Cloudflare)", "", false);
+        boolean needAccount = preset != null && "key+account".equals(preset[3]);
+        boolean noKey = preset != null && "none".equals(preset[3]);
+        EditText keyIn = input(noKey ? "Tidak butuh API key" : "Kunci API", "", false);
         keyIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        EditText modelIn = input("Model ID", "", false);
+        if (noKey) keyIn.setEnabled(false);
+        EditText modelIn = input("Model ID",
+                preset != null && preset.length > 5 ? preset[5] : "", false);
         form.addView(tv("Nama", 14, true, theme.text)); form.addView(nameIn);
         form.addView(tv("Awalan", 14, true, theme.text)); form.addView(prefixIn);
         form.addView(tv("URL dasar", 14, true, theme.text)); form.addView(urlIn);
-        form.addView(tv("Kunci API", 14, true, theme.text)); form.addView(keyIn);
+        if (needAccount) {
+            form.addView(tv("Account ID", 14, true, theme.text)); form.addView(accountIn);
+        }
+        form.addView(tv(noKey ? "Kunci API (tidak diperlukan)" : "Kunci API",
+                14, true, theme.text)); form.addView(keyIn);
         form.addView(tv("Model ID", 14, true, theme.text)); form.addView(modelIn);
+
+        // Model gratis terlihat di bawah form, bisa dicari, sesuai tipe.
+        form.addView(tv("Model gratis (ketuk untuk memilih)", 14, true, theme.text));
+        EditText searchIn = input("Cari model gratis...", "", false);
+        form.addView(searchIn);
+        LinearLayout modelList = new LinearLayout(this);
+        modelList.setOrientation(LinearLayout.VERTICAL);
+        form.addView(modelList);
+        Runnable paintModels = () -> {
+            modelList.removeAllViews();
+            if ("anthropic".equals(type[0])) {
+                modelList.addView(tv("Tidak ada model gratis Anthropic di katalog ini. "
+                        + "Semua provider katalog memakai tipe OpenAI Compatible.",
+                        12, false, theme.muted));
+                return;
+            }
+            String q = searchIn.getText().toString().trim().toLowerCase(Locale.ROOT);
+            int shown = 0;
+            if (preset != null) {
+                for (int i = 5; i < preset.length; i++) {
+                    final String model = preset[i];
+                    if (!q.isEmpty() && !model.toLowerCase(Locale.ROOT).contains(q)) continue;
+                    modelList.addView(btnSecondary(model + "  \\u2022  Gratis",
+                            v -> modelIn.setText(model)));
+                    shown++;
+                }
+            } else {
+                for (String[] cp : Catalog.PROVIDERS) {
+                    for (int i = 5; i < cp.length; i++) {
+                        final String model = cp[i];
+                        if (!q.isEmpty() && !model.toLowerCase(Locale.ROOT).contains(q)
+                                && !cp[0].toLowerCase(Locale.ROOT).contains(q)) continue;
+                        modelList.addView(btnSecondary(cp[0] + ": " + model + "  \\u2022  Gratis",
+                                v -> {
+                                    modelIn.setText(model);
+                                    if (nameIn.getText().toString().trim().isEmpty())
+                                        nameIn.setText(cp[0]);
+                                    if (urlIn.getText().toString().trim().isEmpty())
+                                        urlIn.setText(cp[2]);
+                                }));
+                        shown++;
+                    }
+                }
+            }
+            if (shown == 0) {
+                modelList.addView(tv("Tidak ada model gratis yang cocok. "
+                        + "Model berbayar sengaja tidak ditampilkan.",
+                        12, false, theme.muted));
+            }
+        };
+        openai.setOnClickListener(v -> { type[0] = "openai"; paintModels.run(); });
+        anthropic.setOnClickListener(v -> { type[0] = "anthropic"; paintModels.run(); });
+        form.addView(btnSecondary("Cari model", v -> paintModels.run()));
+        paintModels.run();
+
         // Panel monitoring tes: form TIDAK tertutup saat dites.
         TextView testStatus = tv("Tes koneksi: belum dites. Form tetap terbuka "
                 + "dan isian tidak hilang selama pengetesan.", 13, false, theme.muted);
@@ -3043,22 +3179,32 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(form);
         AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("Tambahkan Provider")
+                .setTitle(preset != null ? preset[0] : "Tambahkan Provider")
                 .setView(sv)
                 .setPositiveButton("Simpan Provider", null)
                 .setNeutralButton("Tes Koneksi", null)
                 .setNegativeButton("Batal", null)
                 .create();
+        java.util.function.Supplier<String> finalUrl = () -> {
+            String u = urlIn.getText().toString().trim();
+            String acc = accountIn.getText().toString().trim();
+            if (!acc.isEmpty()) u = u.replace("{ACCOUNT_ID}", acc);
+            return u;
+        };
         dlg.setOnShowListener(d -> {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 try {
+                    if (needAccount && accountIn.getText().toString().trim().isEmpty()) {
+                        testStatus.setText("Account ID belum diisi, wajib untuk Cloudflare.");
+                        return;
+                    }
                     JSONObject p = new JSONObject();
                     p.put("id", store.nextId("provider_counter"));
                     p.put("type", type[0]);
                     String name = nameIn.getText().toString().trim();
                     p.put("name", name.isEmpty() ? "Provider" : name);
                     p.put("prefix", prefixIn.getText().toString().trim());
-                    p.put("baseUrl", urlIn.getText().toString().trim());
+                    p.put("baseUrl", finalUrl.get());
                     p.put("apiKeyEnc", Crypto.encrypt(keyIn.getText().toString().trim()));
                     p.put("model", modelIn.getText().toString().trim());
                     JSONArray arr = store.providers();
@@ -3073,14 +3219,13 @@ public class MainActivity extends Activity {
                 }
             });
             dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                // Tes termonitoring tanpa menutup form / menghilangkan isian.
                 testStatus.setText("Menghubungi provider... memeriksa URL, "
                         + "kunci API, dan model.");
                 dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
                 try {
                     JSONObject p = new JSONObject();
                     p.put("type", type[0]);
-                    p.put("baseUrl", urlIn.getText().toString().trim());
+                    p.put("baseUrl", finalUrl.get());
                     p.put("apiKeyEnc", Crypto.encrypt(keyIn.getText().toString().trim()));
                     p.put("model", modelIn.getText().toString().trim());
                     long t0 = System.currentTimeMillis();
@@ -3098,7 +3243,7 @@ public class MainActivity extends Activity {
                         } catch (Exception e) {
                             runOnUiThread(() -> {
                                 testStatus.setText("Gagal. Error di: " + e.getMessage()
-                                        + "\nPeriksa URL dasar, kunci API, dan model ID, "
+                                        + "\nPeriksa URL dasar, kunci API, Account ID, dan model ID, "
                                         + "lalu tes lagi. Isian tidak hilang.");
                                 dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
                             });
@@ -3113,26 +3258,322 @@ public class MainActivity extends Activity {
         dlg.show();
     }
 
-    /** Perintah sederhana terstruktur: membuat alarm tanpa menunggu AI. */
-    private String tryLocalAlarmCommand(String text, boolean apply) {
-        String lower = text.toLowerCase(Locale.ROOT);
-        if (!lower.contains("alarm")) return null;
-        Matcher m = Pattern.compile("jam\\s*(\\d{1,2})[.:](\\d{2})").matcher(lower);
-        if (!m.find()) return null;
-        int hour = Integer.parseInt(m.group(1));
-        int minute = Integer.parseInt(m.group(2));
-        if (hour > 23 || minute > 59) return null;
-        String message = text;
-        Matcher pm = Pattern.compile("pesannya\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(text);
-        if (pm.find()) message = pm.group(1).trim();
-        String name = "Alarm";
-        Matcher nm = Pattern.compile("alarm\\s+([a-zA-Z ]+?)\\s+jam", Pattern.CASE_INSENSITIVE)
-                .matcher(text);
-        if (nm.find()) {
-            String candidate = nm.group(1).trim();
-            if (!candidate.isEmpty() && candidate.length() <= 30) {
-                name = "Alarm " + candidate;
+    private static final java.util.Map<String, Integer> WORD_NUM =
+            new java.util.HashMap<>();
+    static {
+        String[] w = {"nol","satu","dua","tiga","empat","lima","enam","tujuh",
+                "delapan","sembilan","sepuluh","sebelas","dua belas"};
+        for (int i = 0; i < w.length; i++) WORD_NUM.put(w[i], i);
+    }
+
+    private String shortName(String message) {
+        String[] stop = {"kamu","harus","jangan","tolong","untuk","yang","dan",
+                "lebih","sudah","sekarang","nanti","aku","saya"};
+        StringBuilder sb = new StringBuilder();
+        int taken = 0;
+        for (String word : message.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z ]", " ").split("\\s+")) {
+            if (word.isEmpty() || taken >= 3) continue;
+            boolean skip = false;
+            for (String st : stop) if (st.equals(word)) skip = true;
+            if (skip) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(word);
+            taken++;
+        }
+        if (sb.length() == 0) return "Alarm";
+        String n = sb.toString();
+        return Character.toUpperCase(n.charAt(0)) + n.substring(1);
+    }
+
+    private JSONObject findAlarm(String lower) {
+        JSONArray alarms = store.alarms();
+        JSONObject best = null;
+        for (int i = 0; i < alarms.length(); i++) {
+            JSONObject a = alarms.optJSONObject(i);
+            if (a == null) continue;
+            String name = a.optString("name", "").toLowerCase(Locale.ROOT);
+            if (!name.isEmpty() && lower.contains(name)) return a;
+            String jam = String.format(Locale.US, "%02d.%02d",
+                    a.optInt("hour"), a.optInt("minute"));
+            if (lower.contains(jam) || lower.contains(
+                    a.optInt("hour") + "." + String.format(Locale.US, "%02d", a.optInt("minute")))) {
+                best = a;
             }
+        }
+        return best;
+    }
+
+    private void saveAlarmObject(JSONObject a, boolean isNew) {
+        JSONArray alarms = store.alarms();
+        if (isNew) alarms.put(a);
+        else {
+            for (int i = 0; i < alarms.length(); i++) {
+                JSONObject o = alarms.optJSONObject(i);
+                if (o != null && o.optInt("id") == a.optInt("id")) {
+                    try { alarms.put(i, a); } catch (Exception ignored) {}
+                }
+            }
+        }
+        store.saveAlarms(alarms);
+        Scheduler.scheduleAlarm(this, a);
+    }
+
+    /**
+     * Perintah alarm terstruktur tanpa menunggu AI.
+     * Sekali bunyi: hari ini/besok/lusa/tanggal/waktu relatif.
+     * Berulang: setiap hari/daftar hari/hari kerja/akhir pekan/kecuali.
+     * Kata "pesan" penanda: teks sesudahnya yang dibacakan.
+     * Awalan "TANYA:" berarti perlu jawaban pengguna, tidak diterapkan.
+     */
+    private String tryLocalAlarmCommand(String text, boolean apply) {
+        String lower = text.toLowerCase(Locale.ROOT).trim();
+        if (!lower.contains("alarm")) return null;
+
+        // Tanya alarm terdekat / daftar alarm.
+        if (lower.contains("terdekat") || lower.contains("alarm apa")
+                || lower.contains("daftar alarm") || lower.contains("alarm saja")) {
+            JSONArray alarms = store.alarms();
+            StringBuilder sb = new StringBuilder();
+            long bestAt = Long.MAX_VALUE; JSONObject best = null;
+            for (int i = 0; i < alarms.length(); i++) {
+                JSONObject a = alarms.optJSONObject(i);
+                if (a == null || a.optBoolean("done", false)) continue;
+                long at = a.optBoolean("active", true)
+                        ? Scheduler.nextOccurrence(a) : -1;
+                sb.append("\n- ").append(a.optString("name", "Alarm")).append(" ")
+                        .append(String.format(Locale.US, "%02d.%02d",
+                                a.optInt("hour"), a.optInt("minute")))
+                        .append(" (").append(alarmScheduleLabel(a)).append(")");
+                if (at > 0 && at < bestAt) { bestAt = at; best = a; }
+            }
+            if (best == null) return "Belum ada alarm aktif." + sb;
+            return "Alarm terdekat: " + best.optString("name", "Alarm") + " "
+                    + new SimpleDateFormat("EEE d MMM HH.mm", new Locale("id", "ID"))
+                            .format(new Date(bestAt))
+                    + " (" + alarmScheduleLabel(best) + "). Semua alarm:" + sb;
+        }
+
+        // Hapus / matikan / ubah alarm yang sudah ada.
+        boolean isDelete = lower.contains("hapus alarm") || lower.contains("batalkan alarm");
+        boolean isOff = lower.contains("matikan alarm") || lower.contains("nonaktifkan alarm");
+        boolean isEdit = lower.contains("ubah alarm") || lower.contains("ganti alarm");
+        if (isDelete || isOff || isEdit) {
+            JSONObject target = findAlarm(lower);
+            if (target == null) return "TANYA:Alarm yang mana? Sebut nama atau jamnya, "
+                    + "misalnya \"hapus alarm Kerja\" atau \"matikan alarm 05.20\".";
+            String name = target.optString("name", "Alarm");
+            if (!apply) {
+                return (isDelete ? "Alarm akan dihapus: "
+                        : isOff ? "Alarm akan dimatikan: " : "Alarm akan diubah: ")
+                        + name + " " + String.format(Locale.US, "%02d.%02d",
+                                target.optInt("hour"), target.optInt("minute"))
+                        + " (" + alarmScheduleLabel(target) + ").";
+            }
+            try {
+                if (isDelete) {
+                    deleteAlarm(target.optInt("id"));
+                    return "Alarm dihapus: " + name + ".";
+                }
+                if (isOff) {
+                    target.put("active", false);
+                    saveAlarmObject(target, false);
+                    return "Alarm dimatikan: " + name + ".";
+                }
+                int[] hm = parseClock(lower);
+                if (hm == null) return "TANYA:Jam barunya berapa? "
+                        + "Misalnya \"ubah alarm " + name + " jadi jam 11\".";
+                target.put("hour", hm[0]); target.put("minute", hm[1]);
+                if (target.optBoolean("once", false)) {
+                    Calendar c = Calendar.getInstance();
+                    c.setTimeInMillis(target.optLong("once_at",
+                            System.currentTimeMillis()));
+                    c.set(Calendar.HOUR_OF_DAY, hm[0]);
+                    c.set(Calendar.MINUTE, hm[1]);
+                    c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+                    target.put("once_at", c.getTimeInMillis());
+                    target.put("done", false);
+                }
+                target.put("active", true);
+                saveAlarmObject(target, false);
+                return "Alarm diubah: " + name + " jadi jam "
+                        + String.format(Locale.US, "%02d.%02d", hm[0], hm[1]) + ".";
+            } catch (Exception e) { return null; }
+        }
+
+        if (!(lower.contains("buat") || lower.contains("tambah")
+                || lower.contains("pasang") || lower.contains("setel"))) {
+            return null;
+        }
+
+        // Pesan: teks sesudah kata penanda "pesan"/"pesannya".
+        String message = null;
+        Matcher pm = Pattern.compile("pesan(?:nya)?\\s+(.+)$",
+                Pattern.CASE_INSENSITIVE).matcher(text);
+        if (pm.find()) message = pm.group(1).trim();
+        if (message == null || message.isEmpty()) {
+            return "TANYA:Pesannya apa yang dibacakan? Tambahkan kata pesan, "
+                    + "misalnya \"buatkan alarm besok jam sepuluh dengan pesan "
+                    + "kamu harus kerja dan bangun lebih pagi\".";
+        }
+
+        // Waktu relatif: 30 menit lagi / 2 jam lagi.
+        long onceAt = 0;
+        boolean once = false;
+        Matcher rm = Pattern.compile("(\\d+)\\s*(menit|jam)\\s+lagi").matcher(lower);
+        int[] hm = parseClock(lower);
+        if (rm.find()) {
+            long add = Long.parseLong(rm.group(1))
+                    * ("jam".equals(rm.group(2)) ? 3600000L : 60000L);
+            onceAt = System.currentTimeMillis() + add;
+            once = true;
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(onceAt);
+            hm = new int[]{c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)};
+        }
+        if (hm == null) {
+            return "TANYA:Jam berapa alarmnya? Misalnya jam sepuluh, jam 10, "
+                    + "jam 15.30, atau 30 menit lagi.";
+        }
+        int hour = hm[0], minute = hm[1];
+
+        // Hari berulang.
+        java.util.TreeSet<Integer> days = new java.util.TreeSet<>();
+        boolean repeating = false;
+        String[] dayWords = {"senin","selasa","rabu","kamis","jumat","sabtu","minggu"};
+        if (lower.contains("hari kerja") || lower.contains("senin sampai jumat")
+                || lower.contains("senin-jumat")
+                || (lower.contains("seminggu") && lower.contains("kecuali"))
+                || (lower.contains("satu minggu") && lower.contains("kecuali"))) {
+            for (int d = 1; d <= 5; d++) days.add(d);
+            repeating = true;
+        } else if (lower.contains("akhir pekan") || lower.contains("sabtu minggu")
+                || lower.contains("sabtu dan minggu")) {
+            days.add(6); days.add(7); repeating = true;
+        } else if (lower.contains("setiap hari") || lower.contains("tiap hari")
+                || lower.contains("harian")) {
+            for (int d = 1; d <= 7; d++) days.add(d);
+            repeating = true;
+            for (int d = 1; d <= 7; d++) {
+                if (lower.contains("kecuali " + dayWords[d - 1])) days.remove(d);
+            }
+        } else {
+            for (int d = 1; d <= 7; d++) {
+                if (lower.contains(dayWords[d - 1])) days.add(d);
+            }
+            if (!days.isEmpty() && (lower.contains("setiap") || lower.contains("tiap")
+                    || days.size() > 1 || lower.contains("sampai"))) {
+                repeating = true;
+                // Rentang Senin sampai Kamis.
+                Matcher range = Pattern.compile(
+                        "(senin|selasa|rabu|kamis|jumat|sabtu|minggu)\\s+sampai\\s+"
+                        + "(senin|selasa|rabu|kamis|jumat|sabtu|minggu)").matcher(lower);
+                if (range.find()) {
+                    int from = 0, to = 0;
+                    for (int d = 1; d <= 7; d++) {
+                        if (dayWords[d - 1].equals(range.group(1))) from = d;
+                        if (dayWords[d - 1].equals(range.group(2))) to = d;
+                    }
+                    days.clear();
+                    for (int d = from; d <= to; d++) days.add(d);
+                }
+            }
+        }
+
+        // Sekali bunyi: hari ini/besok/lusa/tanggal.
+        if (!repeating && onceAt == 0) {
+            once = true;
+            Calendar c = Calendar.getInstance();
+            c.set(Calendar.HOUR_OF_DAY, hour);
+            c.set(Calendar.MINUTE, minute);
+            c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+            Matcher dm = Pattern.compile("tanggal\\s+(\\d{1,2})"
+                    + "(?:\\s+(januari|februari|maret|april|mei|juni|juli|agustus|"
+                    + "september|oktober|november|desember))?").matcher(lower);
+            Matcher dm2 = Pattern.compile("\\b(\\d{1,2})/(\\d{1,2})\\b").matcher(lower);
+            if (dm.find()) {
+                c.set(Calendar.DAY_OF_MONTH, Integer.parseInt(dm.group(1)));
+                if (dm.group(2) != null) {
+                    String[] months = {"januari","februari","maret","april","mei","juni",
+                            "juli","agustus","september","oktober","november","desember"};
+                    for (int i = 0; i < 12; i++) {
+                        if (months[i].equals(dm.group(2))) c.set(Calendar.MONTH, i);
+                    }
+                }
+                if (c.getTimeInMillis() <= System.currentTimeMillis()) {
+                    c.add(Calendar.YEAR, 1);
+                }
+            } else if (dm2.find()) {
+                c.set(Calendar.DAY_OF_MONTH, Integer.parseInt(dm2.group(1)));
+                c.set(Calendar.MONTH, Integer.parseInt(dm2.group(2)) - 1);
+                if (c.getTimeInMillis() <= System.currentTimeMillis()) {
+                    c.add(Calendar.YEAR, 1);
+                }
+            } else if (lower.contains("lusa")) {
+                c.add(Calendar.DAY_OF_YEAR, 2);
+            } else if (lower.contains("besok")) {
+                c.add(Calendar.DAY_OF_YEAR, 1);
+            } else if (lower.contains("hari ini")) {
+                if (c.getTimeInMillis() <= System.currentTimeMillis()) {
+                    return "TANYA:Jam " + String.format(Locale.US, "%02d.%02d", hour, minute)
+                            + " hari ini sudah lewat. Maksudnya besok? Ketik ulang "
+                            + "dengan kata besok, misalnya \"buatkan alarm besok jam "
+                            + hour + " dengan pesan " + message + "\".";
+                }
+            } else if (!days.isEmpty()) {
+                // Nama hari tunggal tanpa "setiap": sekali pada hari itu berikutnya.
+                int target = days.first();
+                while (true) {
+                    int dow = c.get(Calendar.DAY_OF_WEEK);
+                    int iso = dow == Calendar.SUNDAY ? 7 : dow - 1;
+                    if (iso == target
+                            && c.getTimeInMillis() > System.currentTimeMillis()) break;
+                    c.add(Calendar.DAY_OF_YEAR, 1);
+                }
+            } else if (c.getTimeInMillis() <= System.currentTimeMillis()) {
+                return "TANYA:Jam " + String.format(Locale.US, "%02d.%02d", hour, minute)
+                        + " hari ini sudah lewat. Maksudnya besok? Ketik ulang "
+                        + "dengan kata besok, atau sebut setiap hari kalau berulang.";
+            }
+            onceAt = c.getTimeInMillis();
+        }
+
+        // Nama: disebut sendiri atau ringkasan pendek pesan.
+        String name = null;
+        Matcher nm = Pattern.compile("bernama\\s+([a-zA-Z ]+?)(?:\\s+besok|\\s+hari|"
+                + "\\s+tanggal|\\s+jam|\\s+dengan|$)", Pattern.CASE_INSENSITIVE).matcher(text);
+        if (nm.find() && !nm.group(1).trim().isEmpty()) name = nm.group(1).trim();
+        if (name == null) name = shortName(message);
+
+        // Peringatan dobel.
+        String dupWarn = "";
+        JSONArray existing = store.alarms();
+        for (int i = 0; i < existing.length(); i++) {
+            JSONObject o = existing.optJSONObject(i);
+            if (o == null || o.optBoolean("done", false)) continue;
+            if (o.optInt("hour") == hour && o.optInt("minute") == minute
+                    && o.optBoolean("once", false) == once) {
+                dupWarn = " PERINGATAN: sudah ada alarm jam sama ("
+                        + o.optString("name", "Alarm") + "). Terapkan tetap membuat baru.";
+                break;
+            }
+        }
+
+        String whenLabel;
+        if (once) {
+            whenLabel = "sekali bunyi "
+                    + new SimpleDateFormat("EEE d MMM yyyy HH.mm", new Locale("id", "ID"))
+                            .format(new Date(onceAt));
+        } else {
+            JSONArray dj = new JSONArray();
+            for (int d : days) dj.put(d);
+            whenLabel = "berulang " + daysLabel(dj) + " jam "
+                    + String.format(Locale.US, "%02d.%02d", hour, minute);
+        }
+
+        if (!apply) {
+            return "Alarm akan dibuat: " + name + ", " + whenLabel
+                    + ". Pesan dibacakan: " + message + "." + dupWarn;
         }
         try {
             JSONObject a = new JSONObject();
@@ -3140,22 +3581,56 @@ public class MainActivity extends Activity {
             a.put("name", name);
             a.put("hour", hour);
             a.put("minute", minute);
-            a.put("days", new JSONArray());
+            JSONArray dj = new JSONArray();
+            if (!once) for (int d : days) dj.put(d);
+            a.put("days", dj);
+            a.put("once", once);
+            if (once) { a.put("once_at", onceAt); a.put("done", false); }
             a.put("message", message);
             a.put("speak", true);
             a.put("active", true);
-            if (apply) {
-                JSONArray alarms = store.alarms();
-                alarms.put(a);
-                store.saveAlarms(alarms);
-                Scheduler.scheduleAlarm(this, a);
-            }
-            return (apply ? "Alarm dibuat: " : "Alarm akan dibuat: ") + name + " jam "
-                    + String.format(Locale.US, "%02d.%02d", hour, minute)
-                    + " setiap hari. Pesan: " + message;
+            a.put("repeat_on", lower.contains("ulangi sampai"));
+            saveAlarmObject(a, true);
+            return "Alarm dibuat: " + name + ", " + whenLabel
+                    + ". Pesan dibacakan: " + message + ".";
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Baca jam angka/kata: jam 10, jam 15.30, jam sepuluh, jam setengah empat sore. */
+    private int[] parseClock(String lower) {
+        Matcher m = Pattern.compile("jam\\s*(\\d{1,2})(?:[.:](\\d{2}))?").matcher(lower);
+        if (m.find()) {
+            int h = Integer.parseInt(m.group(1));
+            int min = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
+            return adjustAmPm(h, min, lower);
+        }
+        m = Pattern.compile("jam\\s+setengah\\s+(dua belas|[a-z]+)").matcher(lower);
+        if (m.find() && WORD_NUM.containsKey(m.group(1))) {
+            return adjustAmPm(WORD_NUM.get(m.group(1)) - 1, 30, lower);
+        }
+        m = Pattern.compile("jam\\s+(dua belas|[a-z]+)(?:\\s+lewat\\s+(\\d{1,2}))?")
+                .matcher(lower);
+        if (m.find() && WORD_NUM.containsKey(m.group(1))) {
+            int min = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
+            return adjustAmPm(WORD_NUM.get(m.group(1)), min, lower);
+        }
+        m = Pattern.compile("\\b(\\d{1,2})[.:](\\d{2})\\b").matcher(lower);
+        if (m.find()) {
+            int h = Integer.parseInt(m.group(1));
+            int min = Integer.parseInt(m.group(2));
+            if (h <= 23 && min <= 59) return new int[]{h, min};
+        }
+        return null;
+    }
+
+    private int[] adjustAmPm(int h, int min, String lower) {
+        if (h < 0) h += 12;
+        if ((lower.contains("sore") || lower.contains("malam")) && h < 12) h += 12;
+        if (lower.contains("siang") && h < 12) h += 12;
+        if (h > 23 || min > 59) return null;
+        return new int[]{h, min};
     }
 
     private void sendAi(String text) {
@@ -3163,6 +3638,18 @@ public class MainActivity extends Activity {
         if (aiInput != null) aiInput.setText("");
         addChat("user", text);
         String preview = tryLocalAlarmCommand(text, false);
+        if (preview != null && preview.startsWith("TANYA:")) {
+            addChat("ai", preview.substring(6));
+            showTab(2);
+            return;
+        }
+        if (preview != null && (text.toLowerCase(Locale.ROOT).contains("terdekat")
+                || text.toLowerCase(Locale.ROOT).contains("alarm apa")
+                || text.toLowerCase(Locale.ROOT).contains("daftar alarm"))) {
+            addChat("ai", preview);
+            showTab(2);
+            return;
+        }
         if (preview != null) {
             if (store.getBool("ai_konfirmasi", true)) {
                 pendingAlarmText = text;
@@ -3215,19 +3702,24 @@ public class MainActivity extends Activity {
     }
 
     private void showQuickActions() {
-        String[] actions = {"Tambah alarm", "Contoh: Buat alarm jam 04.00 pesannya bangun Subuh",
-                "Contoh: Jadwal sholat besok apa saja?",
-                "Contoh: Hadits tentang Subuh",
-                "Pengaturan suara", "Pengaturan AI"};
+        String[] templates = {
+                "Buatkan alarm besok jam ... dengan pesan ...",
+                "Buatkan alarm hari ini jam ... dengan pesan ...",
+                "Buatkan alarm setiap hari jam ... dengan pesan ...",
+                "Buatkan alarm hari kerja jam ... dengan pesan ...",
+                "Buatkan alarm tanggal ... jam ... dengan pesan ...",
+                "Alarm terdekat jam berapa?",
+                "Hapus alarm ...",
+                "Matikan alarm ..."};
         new AlertDialog.Builder(this)
-                .setTitle("Aksi cepat")
-                .setItems(actions, (d, which) -> {
-                    if (which == 0) showAlarmDialog(null);
-                    else if (which == 1) sendAi("Buatkan alarm jam 04.00 pesannya bangun Subuh");
-                    else if (which == 2) sendAi("Jadwal sholat besok apa saja?");
-                    else if (which == 3) sendAi("Hadits tentang Subuh");
-                    else if (which == 4) showVoiceSettings();
-                    else { aiSettingsOpen = true; showTab(2); }
+                .setTitle("Template pesan cepat")
+                .setItems(templates, (d, which) -> {
+                    if (aiInput != null) {
+                        aiInput.setText(templates[which]);
+                        aiInput.setSelection(aiInput.getText().length());
+                        aiInput.requestFocus();
+                    }
+                    toast("Template terisi, ganti titik-titiknya lalu kirim.");
                 })
                 .show();
     }

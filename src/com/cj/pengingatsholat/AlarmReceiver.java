@@ -184,7 +184,14 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (alarm.optBoolean("repeat_on", false) && repeatMax > 0) {
             scheduleRepeat(c, payload, 1);
         }
-        Scheduler.scheduleAlarm(c, alarm); // jadwalkan kemunculan berikutnya
+        if (alarm.optBoolean("once", false)) {
+            // Sekali bunyi: selesai, pindah riwayat, tidak dijadwalkan lagi.
+            try { alarm.put("active", false); alarm.put("done", true); }
+            catch (Exception ignored) {}
+            store.saveAlarms(alarms);
+        } else {
+            Scheduler.scheduleAlarm(c, alarm); // jadwalkan kemunculan berikutnya
+        }
     }
 
     private PendingIntent repeatPending(Context c, Intent payload, int count) {
