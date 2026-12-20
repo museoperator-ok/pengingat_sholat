@@ -1,10 +1,10 @@
 {
   "catatan": "Nada dering sebelum pesan bicara, alarm azan, hadits 5 per sholat dengan update terverifikasi, perpustakaan Cadangan .md, 20 skill AI, 5 template tema, ikon mic Asisten melayang bisa digeser dan disembunyikan ke tepi.",
-  "keteranganUrl": "urlUnduh menunjuk halaman GitHub Releases repositori museoperator-ok/pengingat_sholat; APK rilis diunggah di sana.",
+  "keteranganUrl": "urlUnduh menunjuk aset APK pada GitHub Release v1.8 repositori museoperator-ok/pengingat_sholat.",
   "nama": "Pengingat Sholat",
   "sha256": "3258a347d6752053e897267a7a9ab223071e3d703f1f89d1ae4965228d994935",
   "tanggalRilis": "2026-12-20",
-  "urlUnduh": "https://github.com/museoperator-ok/pengingat_sholat/releases",
+  "urlUnduh": "https://github.com/museoperator-ok/pengingat_sholat/releases/download/v1.8/pengingat-sholat-v1.8.apk",
   "versionCode": 9,
   "versionName": "1.8"
 }
