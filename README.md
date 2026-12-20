@@ -25,6 +25,14 @@ Spesifikasi: `~/workspace/proactivity/pengingat-sholat-kerja/projekbeta.md`.
   ringkasan pendek, konfirmasi sebelum simpan, jam lewat dan pesan kosong
   ditanya, dobel diperingatkan, ubah/hapus/matikan/tanya alarm, waktu
   relatif (30 menit lagi).
+- Pembersihan pesan: pengaturan di Pengaturan AI (kartu Pembersihan
+  Pesan) dengan sakelar bersihkan otomatis, pilihan pengingat selesai
+  saja atau semuanya (pengingat + percakapan AI), dan kapan langsung
+  setelah berjalan dan dibaca / setelah 1 hari / setelah 7 hari.
+  Bawaan otomatis nyala, pengingat selesai saja, setelah 1 hari;
+  pengingat belum dibaca tidak pernah dihapus otomatis, percakapan AI
+  hanya ikut terhapus bila pilihan Semuanya. Tombol Bersihkan manual
+  di tab Pesan dengan pilihan yang sama dan konfirmasi sebelum hapus.
 - versionCode 10, versionName 1.9, keystore sama (kata sandi diganti acak
   kuat 2026-12-21, sertifikat tidak berubah), bisa menimpa v1.8.
 

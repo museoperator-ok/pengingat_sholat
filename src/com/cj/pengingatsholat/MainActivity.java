@@ -136,6 +136,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new Store(this);
+        // Pembersihan pesan otomatis sesuai Pengaturan AI, sekali
+        // saat aplikasi dibuka (pengingat belum dibaca tidak dihapus).
+        store.autoCleanMessages();
         theme = Theme.of(store.getInt("tema", 1));
         fontScale = fontScaleOf(store.getInt("font_ukuran", 0)); // 0 = ikut HP
         AlarmReceiver.ensureChannel(this);
@@ -1471,7 +1474,6 @@ public class MainActivity extends Activity {
         for (JSONObject item : items) {
             if ("pengingat".equals(item.optString("kind"))) {
                 JSONObject m = item.optJSONObject("msg");
-                final int idx = item.optInt("idx");
                 boolean read = m.optBoolean("read", false);
                 LinearLayout c = card();
                 LinearLayout chipRow = new LinearLayout(this);
@@ -1509,13 +1511,11 @@ public class MainActivity extends Activity {
                 row.addView(play, new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 if (!read) {
+                    final long msgId = m.optLong("id");
                     Button done = btn("Sudah", v -> {
-                        JSONArray arr = store.messages();
-                        JSONObject mm = arr.optJSONObject(idx);
-                        if (mm != null) {
-                            try { mm.put("read", true); } catch (Exception ignored) {}
-                            store.saveMessages(arr);
-                        }
+                        // Lewat markMessageRead agar pilihan bersih
+                        // "langsung" ikut berlaku dari tombol ini.
+                        store.markMessageRead(msgId);
                         showTab(2);
                     });
                     LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0,
@@ -1595,6 +1595,10 @@ public class MainActivity extends Activity {
             row.addView(cancel);
             c.addView(row);
         }
+
+        // Bersihkan manual: pengingat selesai saja atau semuanya.
+        // Pengaturan otomatisnya ada di Pengaturan AI.
+        content.addView(btnSecondary("Bersihkan pesan", v -> showCleanDialog()));
 
         // Bar penulisan membulat melayang seperti muse.ai:
         // tombol tambah kiri, mikrofon + kirim kanan di dalam bar.
@@ -1741,6 +1745,43 @@ public class MainActivity extends Activity {
         }).show();
     }
 
+    /** Tombol Bersihkan manual di tab Pesan: pilih cakupan, lalu konfirmasi. */
+    private void showCleanDialog() {
+        int selesai = store.countManualClean(false);
+        int semua = store.countManualClean(true);
+        String[] options = {
+                "Pengingat selesai saja (" + selesai + " pesan)",
+                "Semuanya, termasuk percakapan AI (" + semua + " pesan)",
+        };
+        new AlertDialog.Builder(this).setTitle("Bersihkan pesan")
+                .setItems(options, (d, which) -> confirmClean(which == 1))
+                .setNegativeButton("Batal", null).show();
+    }
+
+    private void confirmClean(boolean all) {
+        int n = store.countManualClean(all);
+        if (n == 0) {
+            toast(all ? "Tidak ada pesan untuk dibersihkan."
+                    : "Tidak ada pengingat selesai untuk dibersihkan.");
+            return;
+        }
+        String msg = all
+                ? "Hapus " + n + " pesan semuanya? Pengingat yang belum "
+                        + "dibaca dan seluruh percakapan AI ikut terhapus "
+                        + "dan tidak bisa dikembalikan."
+                : "Hapus " + n + " pesan pengingat yang sudah selesai "
+                        + "dibaca? Percakapan AI tetap disimpan.";
+        new AlertDialog.Builder(this).setTitle("Bersihkan pesan")
+                .setMessage(msg)
+                .setPositiveButton("Bersihkan", (d, w) -> {
+                    int removed = store.manualCleanMessages(all);
+                    toast(removed + " pesan dibersihkan.");
+                    updateBadge();
+                    showTab(2);
+                })
+                .setNegativeButton("Batal", null).show();
+    }
+
     // ---------- Pengaturan Khusus AI (di tab Pesan) ----------
 
     private void buildAiSettingsTab() {
@@ -1833,6 +1874,80 @@ public class MainActivity extends Activity {
                 on -> store.putBool("ai_konfirmasi", on));
         perilaku.addView(tv("Pengaturan ini hanya untuk AI. Sambungan server "
                 + "tetap diatur di menu Pengaturan utama.", 12, false, theme.muted));
+
+        // Pembersihan pesan: pengaturan percakapan AI agar tab Pesan rapi.
+        LinearLayout bersih = card();
+        sectionTitle(bersih, Ui.IconView.REFRESH, "Pembersihan Pesan");
+        bersih.addView(tv("Pesan yang sudah lewat atau sudah berjalan "
+                + "dibersihkan otomatis saat aplikasi dibuka, sesuai "
+                + "pilihan di bawah. Pengingat yang belum dibaca tidak "
+                + "pernah dihapus otomatis. Percakapan AI hanya ikut "
+                + "terhapus bila pilihan Semuanya. Tombol Bersihkan "
+                + "manual ada di tab Pesan.", 12, false, theme.muted));
+        switchRow(bersih, "Bersihkan otomatis",
+                store.getBool("bersih_otomatis", true),
+                on -> store.putBool("bersih_otomatis", on));
+        bersih.addView(tv("Yang dibersihkan", 14, true, theme.text));
+        RadioGroup bersihScope = new RadioGroup(this);
+        String[][] scopes = {
+                {"selesai", "Pengingat selesai saja (percakapan AI tetap)"},
+                {"semua", "Semuanya (pengingat + percakapan AI)"},
+        };
+        String curScope = store.get("bersih_scope", "selesai");
+        for (String[] s : scopes) {
+            RadioButton rb = new RadioButton(this);
+            rb.setText(s[1]);
+            rb.setTextColor(theme.text);
+            rb.setTextSize(fs(14));
+            rb.setButtonTintList(new ColorStateList(
+                    new int[][]{{android.R.attr.state_checked}, {}},
+                    new int[]{theme.primary, theme.muted}));
+            rb.setChecked(curScope.equals(s[0]));
+            rb.setOnClickListener(v -> store.put("bersih_scope", s[0]));
+            bersihScope.addView(rb);
+        }
+        bersih.addView(bersihScope);
+        bersih.addView(tv("Kapan dibersihkan", 14, true, theme.text));
+        RadioGroup bersihKapan = new RadioGroup(this);
+        String[][] kapans = {
+                {"langsung", "Langsung setelah berjalan dan dibaca"},
+                {"1hari", "Setelah 1 hari"},
+                {"7hari", "Setelah 7 hari"},
+        };
+        String curKapan = store.get("bersih_kapan", "1hari");
+        for (String[] k : kapans) {
+            RadioButton rb = new RadioButton(this);
+            rb.setText(k[1]);
+            rb.setTextColor(theme.text);
+            rb.setTextSize(fs(14));
+            rb.setButtonTintList(new ColorStateList(
+                    new int[][]{{android.R.attr.state_checked}, {}},
+                    new int[]{theme.primary, theme.muted}));
+            rb.setChecked(curKapan.equals(k[0]));
+            rb.setOnClickListener(v -> store.put("bersih_kapan", k[0]));
+            bersihKapan.addView(rb);
+        }
+        bersih.addView(bersihKapan);
+        bersih.addView(btnSecondary("Bersihkan sekarang sesuai pengaturan", v -> {
+            boolean all = "semua".equals(store.get("bersih_scope", "selesai"));
+            String kapanLabel = "langsung".equals(store.get("bersih_kapan", "1hari"))
+                    ? "langsung" : "7hari".equals(store.get("bersih_kapan", "1hari"))
+                    ? "setelah 7 hari" : "setelah 1 hari";
+            new AlertDialog.Builder(this).setTitle("Bersihkan sekarang?")
+                    .setMessage("Membersihkan " + (all
+                            ? "semuanya (pengingat selesai + percakapan AI)"
+                            : "pengingat selesai saja")
+                            + ", " + kapanLabel
+                            + ". Pengingat belum dibaca tetap disimpan.")
+                    .setPositiveButton("Bersihkan", (d, w) -> {
+                        int removed = store.cleanBySettings();
+                        toast(removed == 0
+                                ? "Tidak ada pesan yang memenuhi syarat dibersihkan."
+                                : removed + " pesan dibersihkan.");
+                        updateBadge();
+                    })
+                    .setNegativeButton("Batal", null).show();
+        }));
 
         // Cadangan .md ringan di penyimpanan internal.
         LinearLayout cad = card();

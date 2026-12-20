@@ -89,6 +89,106 @@ public class Store {
             }
         }
         saveMessages(a);
+        // Pilihan "langsung": pengingat yang baru selesai dibaca
+        // dibersihkan saat itu juga (percakapan AI tidak ikut di sini).
+        if (getBool("bersih_otomatis", true)
+                && "langsung".equals(get("bersih_kapan", "1hari"))) {
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject m = a.optJSONObject(i);
+                if (m != null && m.optLong("id") != id) out.put(m);
+            }
+            if (out.length() != a.length()) saveMessages(out);
+        }
+    }
+
+    // ---------- Pembersihan pesan (tab Pesan + percakapan AI) ----------
+    // Pengaturan di Pengaturan AI: bersih_otomatis (sakelar),
+    // bersih_scope ("selesai" = pengingat selesai saja, "semua" =
+    // pengingat + percakapan AI), bersih_kapan ("langsung", "1hari",
+    // "7hari"). Bawaan: otomatis nyala, selesai saja, setelah 1 hari.
+
+    /** Batas waktu pembersihan otomatis menurut pilihan kapan. */
+    private long cleanCutoff() {
+        String kapan = get("bersih_kapan", "1hari");
+        long day = 24L * 60L * 60L * 1000L;
+        if ("langsung".equals(kapan)) return System.currentTimeMillis();
+        if ("7hari".equals(kapan)) return System.currentTimeMillis() - 7L * day;
+        return System.currentTimeMillis() - day;
+    }
+
+    /**
+     * Inti pembersihan. Pengingat hanya dihapus bila sudah dibaca
+     * (sudah berjalan dan selesai), kecuali includeUnread untuk
+     * pembersihan manual "semuanya" yang sudah dikonfirmasi pengguna.
+     * Percakapan AI hanya dihapus bila includeChat.
+     * Mengembalikan jumlah pesan yang dihapus.
+     */
+    private int cleanMessages(boolean includeChat, boolean includeUnread, long cutoff) {
+        int removed = 0;
+        JSONArray msgs = messages();
+        JSONArray keepMsgs = new JSONArray();
+        for (int i = 0; i < msgs.length(); i++) {
+            JSONObject m = msgs.optJSONObject(i);
+            if (m == null) continue;
+            boolean eligible = m.optLong("time") <= cutoff
+                    && (includeUnread || m.optBoolean("read", false));
+            if (eligible) removed++;
+            else keepMsgs.put(m);
+        }
+        if (keepMsgs.length() != msgs.length()) saveMessages(keepMsgs);
+
+        if (includeChat) {
+            JSONArray chat = getArray("chat_ai");
+            JSONArray keepChat = new JSONArray();
+            for (int i = 0; i < chat.length(); i++) {
+                JSONObject c = chat.optJSONObject(i);
+                if (c == null) continue;
+                if (c.optLong("time") <= cutoff) removed++;
+                else keepChat.put(c);
+            }
+            if (keepChat.length() != chat.length()) {
+                putArray("chat_ai", keepChat);
+                // Log lama jangan sampai menghidupkan lagi chat yang
+                // baru dibersihkan lewat migrasi di MainActivity.
+                if (!get("ai_log", "").isEmpty()) put("ai_log", "");
+            }
+        }
+        return removed;
+    }
+
+    /** Bersihkan sesuai pengaturan (scope + kapan), tanpa melihat sakelar. */
+    public int cleanBySettings() {
+        boolean all = "semua".equals(get("bersih_scope", "selesai"));
+        return cleanMessages(all, false, cleanCutoff());
+    }
+
+    /** Pembersihan otomatis: hanya jalan bila sakelarnya nyala. */
+    public int autoCleanMessages() {
+        if (!getBool("bersih_otomatis", true)) return 0;
+        return cleanBySettings();
+    }
+
+    /** Jumlah yang akan terhapus pada pembersihan manual. */
+    public int countManualClean(boolean all) {
+        int n = 0;
+        JSONArray msgs = messages();
+        for (int i = 0; i < msgs.length(); i++) {
+            JSONObject m = msgs.optJSONObject(i);
+            if (m != null && (all || m.optBoolean("read", false))) n++;
+        }
+        if (all) n += getArray("chat_ai").length();
+        return n;
+    }
+
+    /**
+     * Pembersihan manual dari tombol Bersihkan di tab Pesan:
+     * all=false hanya pengingat yang sudah selesai dibaca,
+     * all=true semuanya termasuk pengingat belum dibaca dan
+     * percakapan AI. Selalu setelah konfirmasi pengguna.
+     */
+    public int manualCleanMessages(boolean all) {
+        return cleanMessages(all, all, Long.MAX_VALUE);
     }
 
     public int nextId(String counterKey) {
